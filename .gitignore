@@ -7,3 +7,5 @@ Thumbs.db
 __pycache__/
 .venv/
 node_modules/
+assets/original-color-hanzi.js
+assets/original-color-phrases.js

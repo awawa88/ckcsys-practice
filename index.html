@@ -2,26 +2,27 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f4efe6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
   <title>縱橫碼練習 · Ckcsys Practice</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/app.css">
+  <link rel="stylesheet" href="assets/app.css?v=20">
 </head>
 <body>
   <div class="app">
     <header>
       <div class="brand">
         <h1>縱橫碼練習</h1>
-        <p>Ckcsys Practice · 用你自己的字庫練習看字打碼</p>
+        <p>Ckcsys Practice</p>
       </div>
-      <nav class="modes" aria-label="練習模式">
-        <button type="button" data-mode="type" aria-pressed="true">看字打碼</button>
-        <button type="button" data-mode="choose">看碼選字</button>
-        <button type="button" data-mode="timed">計時測驗</button>
-        <button type="button" data-mode="user">自訂詞</button>
-      </nav>
+      <div class="header-actions">
+        <button type="button" id="btn-color-list" aria-pressed="false">全部彩色漢字</button>
+        <button type="button" id="btn-color-phrases" aria-pressed="false">全部彩色詞組</button>
+      </div>
     </header>
 
     <div class="layout">
@@ -31,6 +32,14 @@
             <label>題庫
               <select id="set-select"></select>
             </label>
+            <fieldset id="phrase-lengths" class="phrase-lengths" hidden>
+              <legend>詞組長度</legend>
+              <label><input type="checkbox" value="2" checked> 二字</label>
+              <label><input type="checkbox" value="3" checked> 三字</label>
+              <label><input type="checkbox" value="4" checked> 四字</label>
+              <label><input type="checkbox" value="5" checked> 五字</label>
+              <label><input type="checkbox" value="6+" checked> 五字以上</label>
+            </fieldset>
             <label>題數
               <select id="session-select">
                 <option value="10">10</option>
@@ -39,28 +48,32 @@
                 <option value="100">100</option>
               </select>
             </label>
-            <label id="timed-length" hidden>時限
-              <select>
-                <option value="60">1 分鐘</option>
-                <option value="120" selected>2 分鐘</option>
-                <option value="300">5 分鐘</option>
-              </select>
-            </label>
             <button type="button" id="btn-start">重新開始</button>
+            <button type="button" id="btn-strokes" aria-pressed="true">筆形</button>
+            <button type="button" id="btn-color-hanzi" aria-pressed="true">彩色漢字</button>
           </div>
 
           <div class="prompt-wrap">
             <div class="prompt" id="prompt"></div>
+            <div class="prompt-colors" id="prompt-colors" aria-hidden="true">
+              <span><i class="swatch" style="background:#FC0204"></i>左上</span>
+              <span><i class="swatch" style="background:#04FE04"></i>右上</span>
+              <span><i class="swatch" style="background:#0402FC"></i>左下</span>
+              <span><i class="swatch" style="background:#FC8244"></i>右下</span>
+              <span><i class="swatch" style="background:#808080"></i>未取</span>
+            </div>
             <div class="prompt-meta" id="prompt-meta"></div>
           </div>
 
           <div class="typed empty" id="typed">輸入縱橫碼</div>
           <div class="feedback" id="feedback"></div>
-          <div class="keypad" id="keypad"></div>
-          <div class="choices" id="choices" hidden></div>
-          <div class="actions-row">
-            <button type="button" id="btn-reveal">提示碼</button>
-            <button type="button" id="btn-skip">跳過</button>
+          <div class="practice-dock">
+            <div class="keypad" id="keypad"></div>
+            <div class="choices" id="choices" hidden></div>
+            <div class="actions-row">
+              <button type="button" id="btn-reveal">提示碼</button>
+              <button type="button" id="btn-skip">跳過</button>
+            </div>
           </div>
         </section>
         <section class="results" id="results">
@@ -104,22 +117,51 @@
       </aside>
     </div>
 
+    <section class="color-list" id="color-list" hidden>
+      <div class="color-list-head">
+        <div class="color-list-title">
+          <h2 id="color-list-heading">全部彩色漢字</h2>
+          <button type="button" id="btn-color-list-back">返回練習</button>
+        </div>
+        <p class="color-list-meta" id="color-list-meta"></p>
+        <div class="prompt-colors color-list-legend" aria-hidden="true">
+          <span><i class="swatch" style="background:#FC0204"></i>左上</span>
+          <span><i class="swatch" style="background:#04FE04"></i>右上</span>
+          <span><i class="swatch" style="background:#0402FC"></i>左下</span>
+          <span><i class="swatch" style="background:#FC8244"></i>右下</span>
+          <span><i class="swatch" style="background:#808080"></i>未取</span>
+        </div>
+        <label class="color-list-filter">篩選
+          <input id="color-list-filter" type="search" placeholder="輸入漢字或編碼" autocomplete="off">
+        </label>
+      </div>
+      <p class="color-list-empty" id="color-list-empty" hidden></p>
+      <div class="color-list-grid" id="color-list-grid"></div>
+      <div class="color-phrase-list" id="color-phrase-list" hidden></div>
+    </section>
+
     <p><button type="button" class="help-toggle" id="help-toggle">使用說明</button></p>
     <section class="card help" id="help" hidden>
       <h2>使用說明</h2>
-      <p>這是一套原創的瀏覽器練習工具，用來練習<strong>縱橫碼</strong>（數字形碼，不是倉頡字母碼）。字庫來自 Andrew Lam 的 Ckcsys 表（<code>cht_zimb_VISTA.tsv</code>、<code>cht_cimb_VISTA.tsv</code>）以及 <code>tables/user_phrases.tsv</code> 的自訂詞。它不是「完全精通縱橫碼」的重製或轉檔，也沒有收錄該軟體的課文、題庫或素材。</p>
-      <p><strong>看字打碼</strong>：看見字或詞，用 0–9 鍵或畫面上的鍵盤輸入縱橫碼，再按 Enter／確定。若同一字在字庫有多個碼（例如簡碼與全碼），任一正確碼都算對。</p>
-      <p><strong>看碼選字</strong>：看見數字碼，從四個選項挑出對應的字或詞。</p>
-      <p><strong>計時測驗</strong>：在限定時間內連續作答，結束後顯示正確率與速度。</p>
-      <p><strong>自訂詞</strong>：只練習你的自訂詞，例如「台山市 / 232232」「唔好 / 616404」。</p>
-      <p>單字取碼順序為左上、右上、左下、右下。詞組常見規則是二字 3+3、三字 2+2+2、四字及以上 2+2+1+1，但本工具一律以字庫與自訂詞中的實際編碼為準，不另外推算。</p>
+      <p>這是一套原創的瀏覽器練習工具，用來練習<strong>縱橫碼</strong>（數字形碼，不是倉頡字母碼）。編碼來自 Andrew Lam 的 Ckcsys 表（<code>cht_zimb_VISTA.tsv</code>、<code>cht_cimb_VISTA.tsv</code>）。題庫「練習單字」是原練習軟件裡有 Flash 原圖的 722 個單字（原題庫還有一些沒有原圖的字，例如「裂」「編」「臨」，不會出現在練習中），只取字頭範圍，沒有收錄該軟體的課文、編碼表、音檔或圖像。</p>
+      <p>看見字或詞，用 0–9 鍵或畫面上的鍵盤輸入縱橫碼，再按 Enter／確定。若同一字在字庫有多個碼（例如簡碼與全碼），任一正確碼都算對。</p>
+      <p>單字取碼順序為左上、右上、左下、右下。詞組常見規則是二字 3+3、三字 2+2+2、四字及以上 2+2+1+1，但本工具一律以字庫中的實際編碼為準，不另外推算。</p>
+      <p>練習字若原練習軟件有該字的 Flash 圖，一律用那套楷體原圖：關閉「彩色漢字」時顯示同一 SWF 裡的黑字（shape 7），開啟時顯示官方分色筆形（左上紅、右上綠、左下藍、右下橙）及官方放置位置。沒有 Flash 原圖的題庫字（例如「臨」）才用本機內建的 LXGW WenKai TC（霞鶩文楷 TC，SIL OFL）作備援，不依賴系統標楷體，Safari 也不會掉到宋體。介面其他文字仍用既有的黑體／宋體。</p>
+      <p>題庫可選「練習單字」或「練習詞組」，都是看字打碼。選「練習詞組」時可用二字、三字、四字、五字及五字以上的核取方塊，全選、只選一種、或任意組合均可，至少保留一項。工具列的「筆形」可開關鍵盤上的筆形示意圖（預設開啟）。「彩色漢字」預設開啟。題庫「練習單字」只出有原練習軟件 Flash 原圖的 722 字（不論彩色是否開啟），沒有原圖的字（例如「裂」「編」「臨」）不會出現在練習中。全部彩色漢字列表同樣只列出這 722 字。這是縱橫碼依<strong>取碼位置</strong>分色，不是倉頡五色。</p>
+      <p>頁首的「全部彩色漢字」可瀏覽所有已有原練習軟件 Flash 彩色原圖的單字，並顯示該字在字庫中的全碼。題庫裡沒有原圖的字（例如「臨」）不會出現在列表中。「全部彩色詞組」則列出原練習軟件詞組練習的詞，使用該詞自己的 Flash 原圖（關閉「彩色漢字」時為同一 SWF 的黑字）。有四條詞組的原文尚待核對，暫不列出。</p>
     </section>
 
     <footer>
-      原創練習工具。表格來源：Ckcsys。請以本機或區域網頁伺服器開啟（例如 <code>python3 -m http.server 8080</code>）。
+      原創練習工具。表格來源：Ckcsys。沒有 Flash 原圖時的楷體備援：LXGW WenKai TC（SIL OFL，見 <code>licenses/OFL-LXGW-WenKai-TC.txt</code>）。請以本機或區域網頁伺服器開啟（例如 <code>python3 serve.py</code>）。
     </footer>
   </div>
-  <script src="assets/lexicon.js"></script>
-  <script src="assets/app.js"></script>
+  <script src="assets/original-practice-chars.js" charset="utf-8"></script>
+  <script src="assets/original-practice-phrases.js" charset="utf-8"></script>
+  <script src="assets/lexicon.js" charset="utf-8"></script>
+  <script src="assets/hanzi-data/pack.js" charset="utf-8"></script>
+  <script src="assets/original-color-hanzi.js?v=25" charset="utf-8"></script>
+  <script src="assets/original-color-phrases.js" charset="utf-8"></script>
+  <script src="assets/color-hanzi.js?v=19" charset="utf-8"></script>
+  <script src="assets/app.js?v=19" charset="utf-8"></script>
 </body>
 </html>

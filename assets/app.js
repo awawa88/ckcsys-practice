@@ -14,25 +14,17 @@
     ["0", "撇鈎"],
   ];
 
-  const KEY_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3", "0"];
+  const KEY_ORDER = ["7", "8", "9", "4", "5", "6", "1", "2", "3"];
   const SHAPE_MAP = Object.fromEntries(SHAPES);
 
   const SETS = [
-    { id: "user", label: "自訂詞" },
-    { id: "common500", label: "常用 500 字" },
-    { id: "common1500", label: "常用 1500 字" },
-    { id: "common3000", label: "常用 3000 字" },
-    { id: "chars", label: "全部單字" },
-    { id: "len1", label: "1 碼單字" },
-    { id: "len2", label: "2 碼單字" },
-    { id: "len3", label: "3 碼單字" },
-    { id: "len4", label: "4 碼及以上單字" },
-    { id: "phrases", label: "詞組（常用切片）" },
+    { id: "original", label: "練習單字" },
+    { id: "original-phrases", label: "練習詞組" },
   ];
 
   const state = {
     mode: "type", // type | choose | timed | user
-    setId: "common500",
+    setId: "original",
     sessionLen: 20,
     items: [],
     index: 0,
@@ -46,6 +38,13 @@
     timedSeconds: 120,
     timedLeft: 0,
     timerId: 0,
+    showKeypadStrokes: true,
+    showColorStrokes: true,
+    phraseLengths: new Set(["2", "3", "4", "5", "6+"]),
+    view: "practice", // practice | chars | phrases
+    listBuilt: { chars: false, phrases: false },
+    listMeta: { chars: "", phrases: "" },
+    promptToken: 0,
     codesForText: new Map(),
     textsForCode: new Map(),
   };
@@ -76,6 +75,53 @@
     if (!texts.includes(text)) texts.push(text);
   }
 
+  function takeCodeDigits(code, n) {
+    const s = String(code || "");
+    if (n <= 0) return "";
+    return s.length >= n ? s.slice(0, n) : s;
+  }
+
+  function composePhraseCodes(text) {
+    const chars = Array.from(text || "");
+    const n = chars.length;
+    if (n < 2) return [];
+    const lists = chars.map((ch) => (state.codesForText.get(ch) || []).filter((c) => /^\d+$/.test(String(c))));
+    if (lists.some((list) => !list.length)) return [];
+    const out = new Set();
+    function addScheme(used, widths) {
+      const parts = used.map((ch, i) => {
+        const takes = new Set();
+        for (const c of (state.codesForText.get(ch) || [])) {
+          if (!/^\d+$/.test(String(c))) continue;
+          const take = takeCodeDigits(c, widths[i]);
+          if (take) takes.add(take);
+        }
+        return Array.from(takes);
+      });
+      if (parts.some((part) => !part.length)) return;
+      let acc = [""];
+      for (const opts of parts) {
+        const next = [];
+        for (const prefix of acc) {
+          for (const piece of opts) next.push(prefix + piece);
+        }
+        acc = next;
+      }
+      acc.forEach((code) => out.add(code));
+    }
+    if (n === 2) addScheme(chars, [3, 3]);
+    else if (n === 3) addScheme(chars, [2, 2, 2]);
+    else if (n === 4) {
+      addScheme(chars, [2, 2, 1, 1]);
+      addScheme(chars, [2, 1, 1, 2]);
+    } else if (n === 5) addScheme(chars, [2, 1, 1, 1, 1]);
+    else {
+      addScheme(chars.slice(0, 5), [2, 1, 1, 1, 1]);
+      addScheme(chars.slice(0, 4).concat([chars[n - 1]]), [2, 1, 1, 1, 1]);
+    }
+    return Array.from(out);
+  }
+
   function indexLexicon() {
     state.codesForText.clear();
     state.textsForCode.clear();
@@ -83,6 +129,10 @@
     for (const row of lex.chars || []) addMapping(row[0], row[1]);
     for (const row of lex.phrases || []) addMapping(row[0], row[1]);
     for (const row of lex.user || []) addMapping(row[0], row[1]);
+    const originals = window.CKC_ORIGINAL_PRACTICE_PHRASES || [];
+    for (const text of originals) {
+      for (const code of composePhraseCodes(text)) addMapping(code, text);
+    }
   }
 
   function uniqueByText(rows, limit) {
@@ -98,25 +148,60 @@
     return out;
   }
 
+  function hasOfficialCharStill(ch) {
+    return !!(ch && (window.CKC_ORIGINAL_COLOR_HANZI || {})[ch]);
+  }
+
+  function hasOfficialPhraseStill(text) {
+    return !!(text && (window.CKC_ORIGINAL_COLOR_PHRASES || {})[text]);
+  }
+
+
+  function phraseLengthKey(text) {
+    const n = Array.from(text || "").length;
+    if (n <= 1) return "";
+    if (n >= 6) return "6+";
+    return String(n);
+  }
+
+  function phraseLengthAllowed(text) {
+    const key = phraseLengthKey(text);
+    if (!key) return false;
+    if (!state.phraseLengths || state.phraseLengths.size === 0) return true;
+    return state.phraseLengths.has(key);
+  }
+
   function poolForSet(setId) {
     const lex = lexicon();
     const chars = lex.chars || [];
     const phrases = lex.phrases || [];
     const user = (lex.user || []).map((row) => [row[0], row[1], -1, "user"]);
     if (setId === "user") return user;
-    if (setId === "phrases") {
-      return phrases.map((row) => [row[0], row[1], 0, "phrase"]);
-    }
     const ranked = chars.slice().sort((a, b) => (a[2] || 0) - (b[2] || 0));
-    if (setId === "common500") return uniqueByText(ranked, 500);
-    if (setId === "common1500") return uniqueByText(ranked, 1500);
-    if (setId === "common3000") return uniqueByText(ranked, 3000);
-    if (setId === "chars") return chars;
-    if (setId === "len1") return chars.filter((r) => String(r[0]).length === 1);
-    if (setId === "len2") return chars.filter((r) => String(r[0]).length === 2);
-    if (setId === "len3") return chars.filter((r) => String(r[0]).length === 3);
-    if (setId === "len4") return chars.filter((r) => String(r[0]).length >= 4);
-    return uniqueByText(ranked, 500);
+    if (setId === "original") {
+      const raw = window.CKC_ORIGINAL_PRACTICE_CHARS || "";
+      const allow = new Set(Array.from(raw));
+      // Only quiz characters that have an official Flash still (722).
+      // Never include 裂 / 編 / 臨 and the other no-SWF 題庫 chars, color on or off.
+      return uniqueByText(ranked.filter((row) => allow.has(row[1]) && hasOfficialCharStill(row[1])));
+    }
+    if (setId === "original-phrases") {
+      const list = window.CKC_ORIGINAL_PRACTICE_PHRASES || [];
+      const rows = [];
+      for (const text of list) {
+        if (!text) continue;
+        if (!phraseLengthAllowed(text)) continue;
+        const codes = (state.codesForText.get(text) || []).filter((c) => /^\d+$/.test(String(c)));
+        codes.sort((a, b) => b.length - a.length || String(a).localeCompare(String(b)));
+        rows.push([codes[0] || "", text]);
+      }
+      return uniqueByText(rows);
+    }
+    {
+      const raw = window.CKC_ORIGINAL_PRACTICE_CHARS || "";
+      const allow = new Set(Array.from(raw));
+      return uniqueByText(ranked.filter((row) => allow.has(row[1]) && hasOfficialCharStill(row[1])));
+    }
   }
 
   function shuffle(list) {
@@ -203,20 +288,62 @@
     }
   }
 
+  function showPromptGlyph(text) {
+    state.promptToken += 1;
+    const token = state.promptToken;
+    const colorOn = !!(state.showColorStrokes && state.mode !== "choose");
+    el.prompt.replaceChildren();
+    el.prompt.textContent = text || "";
+    el.prompt.classList.remove("is-colored");
+    el.prompt.dataset.text = text || "";
+    el.prompt.dataset.color = colorOn ? "1" : "0";
+    el.prompt.dataset.flash = "0";
+    // Legend and preference follow the toggle, not whether this one glyph has a still.
+    if (el.promptWrap) el.promptWrap.classList.toggle("has-color", colorOn);
+    const api = window.CKCColorHanzi;
+    if (!api || !text) return;
+    const apply = (ok) => {
+      if (token !== state.promptToken) return;
+      const shown = !!ok;
+      el.prompt.classList.toggle("is-colored", shown && colorOn);
+      el.prompt.dataset.color = colorOn ? "1" : "0";
+      el.prompt.dataset.flash = shown ? "1" : "0";
+      if (el.promptWrap) el.promptWrap.classList.toggle("has-color", colorOn);
+    };
+    try {
+      const ret = api.renderInto(el.prompt, text, {
+        color: colorOn,
+        stillCurrent() {
+          return token === state.promptToken;
+        },
+      });
+      if (ret && typeof ret.then === "function") {
+        ret.then(apply).catch(() => apply(false));
+      } else {
+        apply(ret);
+      }
+    } catch (e) {
+      apply(false);
+    }
+  }
+
   function renderPrompt() {
     const item = current();
     el.results.classList.remove("is-open");
     el.stage.style.display = "";
     if (!item) {
+      state.promptToken += 1;
       el.prompt.textContent = "完";
+      el.prompt.classList.remove("is-colored");
+      if (el.promptWrap) el.promptWrap.classList.remove("has-color");
       el.promptMeta.textContent = "本次練習已結束";
       showResults();
       return;
     }
     const text = item[1];
     const isPhrase = [...text].length > 1;
-    el.prompt.textContent = text;
     el.prompt.classList.toggle("is-phrase", isPhrase);
+    showPromptGlyph(text);
     const mode = state.mode === "choose" ? "請選出對應的字或詞" : "請輸入縱橫碼，按 Enter 或「確定」";
     el.promptMeta.textContent = `${mode} · 第 ${state.index + 1} 題`;
     state.typed = "";
@@ -300,9 +427,11 @@
       mark(true);
       advanceSoon();
     } else {
-      setFeedback(`不正確。正確碼：${acceptedCodes(item).join("、")}`, "bad");
+      setFeedback("不正確，請再輸入", "bad");
       mark(false);
-      advanceSoon();
+      state.locked = false;
+      state.typed = "";
+      renderTyped();
     }
   }
 
@@ -358,7 +487,10 @@
     if (state.mode === "user") state.setId = "user";
     const pool = poolForSet(state.setId);
     if (!pool.length) {
+      state.promptToken += 1;
       el.prompt.textContent = "沒有題目";
+      el.prompt.classList.remove("is-colored");
+      if (el.promptWrap) el.promptWrap.classList.remove("has-color");
       el.promptMeta.textContent = "此題庫沒有可用項目。請改選其他範圍。";
       return;
     }
@@ -426,25 +558,30 @@
     return { texts: [q], codes: state.codesForText.get(q) || [] };
   }
 
+  function addDigitKey(d) {
+    const btn = document.createElement("button");
+    btn.className = "key has-stroke";
+    btn.type = "button";
+    btn.dataset.digit = d;
+    btn.setAttribute("aria-label", `${d} ${SHAPE_MAP[d] || ""}`.trim());
+    btn.innerHTML = `<span class="digit">${d}</span><span class="shape"><img class="stroke" src="assets/strokes/${d}.svg?v=3" alt=""></span>`;
+    btn.addEventListener("click", () => typeDigit(d));
+    el.keypad.appendChild(btn);
+  }
+
   function buildKeypad() {
     el.keypad.innerHTML = "";
-    KEY_ORDER.forEach((d) => {
-      const btn = document.createElement("button");
-      btn.className = "key";
-      btn.type = "button";
-      btn.dataset.digit = d;
-      btn.innerHTML = `<span class="digit">${d}</span><span class="shape">${SHAPE_MAP[d] || ""}</span>`;
-      btn.addEventListener("click", () => typeDigit(d));
-      el.keypad.appendChild(btn);
-    });
+    KEY_ORDER.forEach(addDigitKey);
     const del = document.createElement("button");
-    del.className = "key danger";
+    del.className = "key danger key-backspace";
     del.type = "button";
-    del.innerHTML = `<span class="digit">刪</span><span class="shape">Backspace</span>`;
+    del.setAttribute("aria-label", "刪");
+    del.innerHTML = `<span class="digit" aria-hidden="true"><svg class="backspace-icon" viewBox="0 0 24 16" fill="none" xmlns="http://www.w3.org/2000/svg" focusable="false"><path stroke="currentColor" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round" d="M7.85 1.65h13.05c.97 0 1.75.78 1.75 1.75v9.2c0 .97-.78 1.75-1.75 1.75H7.85c-.52 0-1.02-.23-1.36-.62L1.7 8l4.79-5.73c.34-.39.84-.62 1.36-.62z"/><path stroke="currentColor" stroke-width="1.55" stroke-linecap="round" d="M10.55 5.15l5.15 5.15M15.7 5.15l-5.15 5.15"/></svg></span><span class="shape" aria-hidden="true">Backspace</span>`;
     del.addEventListener("click", backspace);
     el.keypad.appendChild(del);
+    addDigitKey("0");
     const ok = document.createElement("button");
-    ok.className = "key action wide";
+    ok.className = "key action";
     ok.type = "button";
     ok.innerHTML = `<span class="digit">確定</span><span class="shape">Enter</span>`;
     ok.addEventListener("click", submit);
@@ -472,10 +609,10 @@
     } else {
       setSel.disabled = false;
     }
-    $("timed-length").hidden = state.mode !== "timed";
   }
 
   function onKey(ev) {
+    if (state.view !== "practice") return;
     if (ev.target && (ev.target.tagName === "INPUT" || ev.target.tagName === "SELECT" || ev.target.tagName === "TEXTAREA")) return;
     if (ev.key >= "0" && ev.key <= "9") {
       ev.preventDefault();
@@ -496,8 +633,251 @@
     }
   }
 
+
+  function fullCodeForText(text) {
+    const api = window.CKCColorHanzi;
+    if (api && api.fullCodeForChar && text && Array.from(text).length === 1) {
+      const preferred = api.fullCodeForChar(text);
+      if (preferred) return preferred;
+    }
+    const list = state.codesForText.get(text) || [];
+    const numeric = list.filter((c) => /^\d+$/.test(String(c)));
+    numeric.sort((a, b) => b.length - a.length || String(a).localeCompare(String(b)));
+    return numeric[0] || "";
+  }
+
+  function stillChars() {
+    const pack = window.CKC_ORIGINAL_COLOR_HANZI || {};
+    return Object.keys(pack).filter((ch) => ch && ch !== "?").sort((a, b) => a.localeCompare(b, "zh-Hant"));
+  }
+
+  function phraseTexts() {
+    const list = window.CKC_ORIGINAL_PRACTICE_PHRASES || [];
+    return list.slice();
+  }
+
+  function appendPhraseStill(parent, text) {
+    const api = window.CKCColorHanzi;
+    const entry = api && api.originalPhraseEntry ? api.originalPhraseEntry(text) : null;
+    if (entry && api.originalSvgElement) {
+      const svg = api.originalSvgElement(entry, { color: true });
+      if (svg) {
+        svg.classList.add("hanzi-phrase");
+        parent.appendChild(svg);
+        return true;
+      }
+    }
+    Array.from(text || "").forEach((ch) => appendStillOrKai(parent, ch));
+    return false;
+  }
+
+  function appendStillOrKai(parent, ch) {
+    const api = window.CKCColorHanzi;
+    const entry = api && api.originalEntry ? api.originalEntry(ch) : null;
+    if (entry && api.originalSvgElement) {
+      const svg = api.originalSvgElement(entry, { color: true });
+      if (svg) {
+        parent.appendChild(svg);
+        return true;
+      }
+    }
+    const span = document.createElement("span");
+    span.className = "hanzi-fallback";
+    span.textContent = ch;
+    parent.appendChild(span);
+    return false;
+  }
+
+  function setBrowseButtons() {
+    const charBtn = $("btn-color-list");
+    const phraseBtn = $("btn-color-phrases");
+    if (charBtn) charBtn.setAttribute("aria-pressed", state.view === "chars" ? "true" : "false");
+    if (phraseBtn) phraseBtn.setAttribute("aria-pressed", state.view === "phrases" ? "true" : "false");
+  }
+
+  function openBrowse(view) {
+    if (view !== "chars" && view !== "phrases") return;
+    state.view = view;
+    el.layout.hidden = true;
+    el.results.classList.remove("is-open");
+    el.colorList.hidden = false;
+    setBrowseButtons();
+    const heading = $("color-list-heading");
+    const filter = $("color-list-filter");
+    if (view === "chars") {
+      if (heading) heading.textContent = "全部彩色漢字";
+      if (filter) filter.placeholder = "輸入漢字或編碼";
+      el.colorListGrid.hidden = false;
+      el.colorPhraseList.hidden = true;
+      if (!state.listBuilt.chars) buildCharList();
+      else if (state.listMeta.chars) el.colorListMeta.textContent = state.listMeta.chars;
+    } else {
+      if (heading) heading.textContent = "全部彩色詞組";
+      if (filter) filter.placeholder = "輸入詞組或編碼";
+      el.colorListGrid.hidden = true;
+      el.colorPhraseList.hidden = false;
+      if (!state.listBuilt.phrases) buildPhraseList();
+      else if (state.listMeta.phrases) el.colorListMeta.textContent = state.listMeta.phrases;
+    }
+    if (filter) {
+      filter.value = "";
+    }
+    applyBrowseFilter();
+    window.scrollTo(0, 0);
+  }
+
+  function closeBrowse() {
+    state.view = "practice";
+    el.colorList.hidden = true;
+    el.layout.hidden = false;
+    setBrowseButtons();
+    if (!current() && state.items.length) {
+      el.stage.style.display = "none";
+      el.results.classList.add("is-open");
+    } else if (el.stage) {
+      el.stage.style.display = "";
+      const item = current();
+      if (item) showPromptGlyph(item[1]);
+    }
+  }
+
+  function buildCharList() {
+    const grid = el.colorListGrid;
+    grid.innerHTML = "";
+    const api = window.CKCColorHanzi;
+    const chars = stillChars();
+    const practice = new Set(Array.from(window.CKC_ORIGINAL_PRACTICE_CHARS || ""));
+    const missing = [...practice].filter((ch) => !((window.CKC_ORIGINAL_COLOR_HANZI || {})[ch])).length;
+    el.colorListMeta.textContent =
+      `共 ${chars.length} 個原圖。題庫「原練習軟件」${practice.size} 字之中，有 ${missing} 字沒有原圖（例如「臨」），不會出現在此列表。`;
+    state.listMeta.chars = el.colorListMeta.textContent;
+    const BATCH = 48;
+    let i = 0;
+    function chunk() {
+      const end = Math.min(i + BATCH, chars.length);
+      const frag = document.createDocumentFragment();
+      for (; i < end; i++) {
+        const ch = chars[i];
+        const card = document.createElement("article");
+        card.className = "color-card";
+        card.dataset.ch = ch;
+        const code = api && api.fullCodeForChar ? api.fullCodeForChar(ch) : fullCodeForText(ch);
+        card.dataset.code = code;
+        const glyph = document.createElement("div");
+        glyph.className = "color-card-glyph";
+        appendStillOrKai(glyph, ch);
+        const name = document.createElement("div");
+        name.className = "color-card-char";
+        name.textContent = ch;
+        const codeEl = document.createElement("div");
+        codeEl.className = "color-card-code";
+        codeEl.textContent = code || "—";
+        card.append(glyph, name, codeEl);
+        frag.appendChild(card);
+      }
+      grid.appendChild(frag);
+      if (i < chars.length) {
+        window.requestAnimationFrame(chunk);
+      } else {
+        state.listBuilt.chars = true;
+        applyBrowseFilter();
+      }
+    }
+    window.requestAnimationFrame(chunk);
+  }
+
+  function buildPhraseList() {
+    const list = el.colorPhraseList;
+    list.innerHTML = "";
+    const phrases = phraseTexts();
+    const pending = Number(window.CKC_ORIGINAL_PRACTICE_PHRASES_PENDING || 0);
+    const pack = window.CKC_ORIGINAL_COLOR_PHRASES || {};
+    let complete = 0;
+    phrases.forEach((text) => {
+      if (pack[text]) complete += 1;
+    });
+    const pendingNote = pending
+      ? `另有 ${pending} 條詞組的原文尚待核對，暫不列出。`
+      : "";
+    el.colorListMeta.textContent =
+      `共 ${phrases.length} 個詞組，其中 ${complete} 個有原練習軟件詞組原圖。${pendingNote}`;
+    state.listMeta.phrases = el.colorListMeta.textContent;
+    const BATCH = 24;
+    let i = 0;
+    function chunk() {
+      const end = Math.min(i + BATCH, phrases.length);
+      const frag = document.createDocumentFragment();
+      for (; i < end; i++) {
+        const text = phrases[i];
+        const card = document.createElement("article");
+        card.className = "color-phrase-card";
+        card.dataset.ch = text;
+        const code = fullCodeForText(text);
+        card.dataset.code = code;
+        const row = document.createElement("div");
+        row.className = "color-phrase-row";
+        appendPhraseStill(row, text);
+        const meta = document.createElement("div");
+        meta.className = "color-phrase-meta";
+        const name = document.createElement("div");
+        name.className = "color-phrase-text";
+        name.textContent = text;
+        const codeEl = document.createElement("div");
+        codeEl.className = "color-phrase-code";
+        codeEl.textContent = code || "—";
+        meta.append(name, codeEl);
+        card.append(row, meta);
+        frag.appendChild(card);
+      }
+      list.appendChild(frag);
+      if (i < phrases.length) {
+        window.requestAnimationFrame(chunk);
+      } else {
+        state.listBuilt.phrases = true;
+        applyBrowseFilter();
+      }
+    }
+    window.requestAnimationFrame(chunk);
+  }
+
+  function applyBrowseFilter() {
+    if (state.view !== "chars" && state.view !== "phrases") return;
+    const filter = $("color-list-filter");
+    const q = (filter && filter.value ? filter.value : "").trim();
+    const container = state.view === "chars" ? el.colorListGrid : el.colorPhraseList;
+    if (!container) return;
+    let shown = 0;
+    const cards = container.children;
+    for (const card of cards) {
+      let ok = true;
+      if (q) {
+        if (/^\d+$/.test(q)) ok = (card.dataset.code || "").includes(q);
+        else ok = (card.dataset.ch || "").includes(q);
+      }
+      card.hidden = !ok;
+      if (ok) shown += 1;
+    }
+    const empty = $("color-list-empty");
+    if (!empty) return;
+    const built = state.view === "chars" ? state.listBuilt.chars : state.listBuilt.phrases;
+    if (!q || shown || !built) {
+      empty.hidden = true;
+      empty.textContent = "";
+      return;
+    }
+    empty.hidden = false;
+    const practice = new Set(Array.from(window.CKC_ORIGINAL_PRACTICE_CHARS || ""));
+    const pack = window.CKC_ORIGINAL_COLOR_HANZI || {};
+    if (state.view === "chars" && q.length === 1 && practice.has(q) && !pack[q]) {
+      empty.textContent = `「${q}」在題庫中，但沒有原練習軟件的彩色原圖，故不在此列。`;
+    } else {
+      empty.textContent = "沒有符合的項目。";
+    }
+  }
+
   function init() {
     el.prompt = $("prompt");
+    el.promptWrap = document.querySelector(".prompt-wrap");
     el.promptMeta = $("prompt-meta");
     el.typed = $("typed");
     el.feedback = $("feedback");
@@ -505,6 +885,11 @@
     el.choices = $("choices");
     el.stage = $("stage");
     el.results = $("results");
+    el.layout = document.querySelector(".layout");
+    el.colorList = $("color-list");
+    el.colorListGrid = $("color-list-grid");
+    el.colorPhraseList = $("color-phrase-list");
+    el.colorListMeta = $("color-list-meta");
 
     indexLexicon();
     buildKeypad();
@@ -517,16 +902,58 @@
       opt.textContent = s.label;
       setSel.appendChild(opt);
     });
+    const LENGTH_KEY = "ckcsys-practice-phrase-lengths";
+    const ALL_LENGTHS = ["2", "3", "4", "5", "6+"];
+    const lengthBox = $("phrase-lengths");
+
+    function syncPhraseLengthChecks() {
+      if (!lengthBox) return;
+      lengthBox.querySelectorAll('input[type="checkbox"]').forEach((box) => {
+        box.checked = state.phraseLengths.has(box.value);
+      });
+    }
+
+    function showPhraseLengthFilters() {
+      if (!lengthBox) return;
+      lengthBox.hidden = state.setId !== "original-phrases";
+    }
+
+    try {
+      const savedLen = localStorage.getItem(LENGTH_KEY);
+      if (savedLen) {
+        const parts = savedLen.split(",").map((s) => s.trim()).filter((s) => ALL_LENGTHS.includes(s));
+        if (parts.length) state.phraseLengths = new Set(parts);
+      }
+    } catch (e) {}
+    syncPhraseLengthChecks();
+    showPhraseLengthFilters();
+    if (lengthBox) {
+      lengthBox.addEventListener("change", (ev) => {
+        const box = ev.target;
+        if (!box || box.type !== "checkbox") return;
+        const next = new Set();
+        lengthBox.querySelectorAll('input[type="checkbox"]').forEach((el) => {
+          if (el.checked) next.add(el.value);
+        });
+        if (!next.size) {
+          box.checked = true;
+          next.add(box.value);
+        }
+        state.phraseLengths = next;
+        try { localStorage.setItem(LENGTH_KEY, ALL_LENGTHS.filter((k) => next.has(k)).join(",")); } catch (e) {}
+        if (state.setId === "original-phrases") startSession();
+      });
+    }
+
     setSel.value = state.setId;
     setSel.addEventListener("change", () => {
       state.setId = setSel.value;
+      showPhraseLengthFilters();
+      startSession();
     });
 
     $("session-select").addEventListener("change", (ev) => {
       state.sessionLen = parseInt(ev.target.value, 10);
-    });
-    $("timed-length").addEventListener("change", (ev) => {
-      state.timedSeconds = parseInt(ev.target.value, 10);
     });
 
     document.querySelectorAll("[data-mode]").forEach((btn) => {
@@ -538,6 +965,56 @@
       });
     });
     $("btn-start").addEventListener("click", startSession);
+
+    const STROKE_KEY = "ckcsys-practice-keypad-strokes";
+    function applyKeypadStrokes() {
+      el.keypad.classList.toggle("strokes-off", !state.showKeypadStrokes);
+      const btn = $("btn-strokes");
+      if (btn) btn.setAttribute("aria-pressed", state.showKeypadStrokes ? "true" : "false");
+    }
+    try {
+      const saved = localStorage.getItem(STROKE_KEY);
+      if (saved === "0") state.showKeypadStrokes = false;
+      if (saved === "1") state.showKeypadStrokes = true;
+    } catch (e) {}
+    applyKeypadStrokes();
+    $("btn-strokes").addEventListener("click", () => {
+      state.showKeypadStrokes = !state.showKeypadStrokes;
+      try { localStorage.setItem(STROKE_KEY, state.showKeypadStrokes ? "1" : "0"); } catch (e) {}
+      applyKeypadStrokes();
+    });
+
+    const COLOR_KEY = "ckcsys-practice-color-strokes";
+    function applyColorButton() {
+      const btn = $("btn-color-hanzi");
+      if (btn) btn.setAttribute("aria-pressed", state.showColorStrokes ? "true" : "false");
+    }
+    try {
+      const savedColor = localStorage.getItem(COLOR_KEY);
+      if (savedColor === "1") state.showColorStrokes = true;
+      if (savedColor === "0") state.showColorStrokes = false;
+    } catch (e) {}
+    applyColorButton();
+    function keepUpcomingColorStills() {
+      if (!state.showColorStrokes || state.setId !== "original") return;
+      if (!state.items.length) return;
+      const cur = state.items[state.index];
+      const head = state.items.slice(0, state.index);
+      const rest = state.items.slice(state.index + 1).filter((row) => hasOfficialCharStill(row[1]));
+      // Stay on a no-SWF glyph if that is the current item; do not turn the toggle off.
+      const tail = cur ? [cur, ...rest] : rest;
+      state.items = head.concat(tail);
+    }
+
+    $("btn-color-hanzi").addEventListener("click", () => {
+      state.showColorStrokes = !state.showColorStrokes;
+      try { localStorage.setItem(COLOR_KEY, state.showColorStrokes ? "1" : "0"); } catch (e) {}
+      applyColorButton();
+      if (state.showColorStrokes) keepUpcomingColorStills();
+      const item = current();
+      if (item) showPromptGlyph(item[1]);
+    });
+
     $("btn-reveal").addEventListener("click", reveal);
     $("btn-skip").addEventListener("click", skip);
     $("btn-again").addEventListener("click", startSession);
@@ -558,6 +1035,19 @@
         out.textContent = "";
       }
     });
+
+    const openChars = () => openBrowse("chars");
+    const openPhrases = () => openBrowse("phrases");
+    $("btn-color-list").addEventListener("click", () => {
+      if (state.view === "chars") closeBrowse();
+      else openBrowse("chars");
+    });
+    $("btn-color-phrases").addEventListener("click", () => {
+      if (state.view === "phrases") closeBrowse();
+      else openBrowse("phrases");
+    });
+    $("btn-color-list-back").addEventListener("click", closeBrowse);
+    $("color-list-filter").addEventListener("input", applyBrowseFilter);
 
     document.addEventListener("keydown", onKey);
     syncModeButtons();

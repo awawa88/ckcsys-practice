@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>縱橫碼練習 · Ckcsys Practice</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;600;700&family=Noto+Serif+TC:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>縱橫碼練習</h1>
+        <p>Ckcsys Practice · 用你自己的字庫練習看字打碼</p>
+      </div>
+      <nav class="modes" aria-label="練習模式">
+        <button type="button" data-mode="type" aria-pressed="true">看字打碼</button>
+        <button type="button" data-mode="choose">看碼選字</button>
+        <button type="button" data-mode="timed">計時測驗</button>
+        <button type="button" data-mode="user">自訂詞</button>
+      </nav>
+    </header>
+
+    <div class="layout">
+      <main class="card">
+        <section class="stage" id="stage">
+          <div class="toolbar">
+            <label>題庫
+              <select id="set-select"></select>
+            </label>
+            <label>題數
+              <select id="session-select">
+                <option value="10">10</option>
+                <option value="20" selected>20</option>
+                <option value="50">50</option>
+                <option value="100">100</option>
+              </select>
+            </label>
+            <label id="timed-length" hidden>時限
+              <select>
+                <option value="60">1 分鐘</option>
+                <option value="120" selected>2 分鐘</option>
+                <option value="300">5 分鐘</option>
+              </select>
+            </label>
+            <button type="button" id="btn-start">重新開始</button>
+          </div>
+
+          <div class="prompt-wrap">
+            <div class="prompt" id="prompt"></div>
+            <div class="prompt-meta" id="prompt-meta"></div>
+          </div>
+
+          <div class="typed empty" id="typed">輸入縱橫碼</div>
+          <div class="feedback" id="feedback"></div>
+          <div class="keypad" id="keypad"></div>
+          <div class="choices" id="choices" hidden></div>
+          <div class="actions-row">
+            <button type="button" id="btn-reveal">提示碼</button>
+            <button type="button" id="btn-skip">跳過</button>
+          </div>
+        </section>
+        <section class="results" id="results">
+          <h2>本次結果</h2>
+          <div class="big" id="result-summary"></div>
+          <p id="result-speed"></p>
+          <button type="button" id="btn-again">再練習一次</button>
+        </section>
+      </main>
+
+      <aside class="side">
+        <section class="card panel">
+          <h2>進度</h2>
+          <div class="stats">
+            <div class="stat"><span>正確</span><strong id="stat-correct">0</strong></div>
+            <div class="stat"><span>錯誤</span><strong id="stat-wrong">0</strong></div>
+            <div class="stat"><span>連對</span><strong id="stat-streak">0</strong></div>
+            <div class="stat"><span>正確率</span><strong id="stat-acc">—</strong></div>
+            <div class="stat"><span>題數</span><strong id="stat-progress">0 / 0</strong></div>
+            <div class="stat"><span>時間</span><strong id="stat-time">0:00</strong></div>
+          </div>
+          <div class="progress" aria-hidden="true"><i id="progress-bar"></i></div>
+        </section>
+
+        <section class="card panel">
+          <h2>筆形口訣</h2>
+          <p style="margin:0 0 10px;color:var(--ink-soft);font-size:0.86rem;">一橫二豎三點捺，叉四插五方塊六，七角八八九是小，撇與左鈎都是零。</p>
+          <div class="legend" id="legend"></div>
+        </section>
+
+        <section class="card panel">
+          <h2>查碼</h2>
+          <form id="lookup-form">
+            <label class="toolbar" style="margin:0;">
+              <input id="lookup-input" type="text" placeholder="輸入漢字、詞或數字碼" style="flex:1;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:10px;min-width:0;">
+              <button type="submit">查詢</button>
+            </label>
+          </form>
+          <p id="lookup-result" style="margin:10px 0 0;min-height:1.4em;"></p>
+        </section>
+      </aside>
+    </div>
+
+    <p><button type="button" class="help-toggle" id="help-toggle">使用說明</button></p>
+    <section class="card help" id="help" hidden>
+      <h2>使用說明</h2>
+      <p>這是一套原創的瀏覽器練習工具，用來練習<strong>縱橫碼</strong>（數字形碼，不是倉頡字母碼）。字庫來自 Andrew Lam 的 Ckcsys 表（<code>cht_zimb_VISTA.tsv</code>、<code>cht_cimb_VISTA.tsv</code>）以及 <code>tables/user_phrases.tsv</code> 的自訂詞。它不是「完全精通縱橫碼」的重製或轉檔，也沒有收錄該軟體的課文、題庫或素材。</p>
+      <p><strong>看字打碼</strong>：看見字或詞，用 0–9 鍵或畫面上的鍵盤輸入縱橫碼，再按 Enter／確定。若同一字在字庫有多個碼（例如簡碼與全碼），任一正確碼都算對。</p>
+      <p><strong>看碼選字</strong>：看見數字碼，從四個選項挑出對應的字或詞。</p>
+      <p><strong>計時測驗</strong>：在限定時間內連續作答，結束後顯示正確率與速度。</p>
+      <p><strong>自訂詞</strong>：只練習你的自訂詞，例如「台山市 / 232232」「唔好 / 616404」。</p>
+      <p>單字取碼順序為左上、右上、左下、右下。詞組常見規則是二字 3+3、三字 2+2+2、四字及以上 2+2+1+1，但本工具一律以字庫與自訂詞中的實際編碼為準，不另外推算。</p>
+    </section>
+
+    <footer>
+      原創練習工具。表格來源：Ckcsys。請以本機或區域網頁伺服器開啟（例如 <code>python3 -m http.server 8080</code>）。
+    </footer>
+  </div>
+  <script src="assets/lexicon.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>

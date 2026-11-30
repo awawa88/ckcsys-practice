@@ -1,0 +1,9 @@
+.DS_Store
+Thumbs.db
+*.exe
+*.msi
+*.cab
+*.pyc
+__pycache__/
+.venv/
+node_modules/
